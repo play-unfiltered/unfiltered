@@ -2779,7 +2779,7 @@ async function fetchChatMessages() {
     if (!messages.length) { const p = document.createElement("p"); p.className="small"; p.textContent="No messages yet. Say hello! 💜"; box.append(p); return; }
     for (const msg of messages) {
       const bubble = document.createElement("div");
-      const mine = Number(msg.player_number || msg.sender_player_number) === Number(currentPlayer.player_number);
+      const mine = typeof msg.is_mine === "boolean" ? msg.is_mine : Number(msg.sender_number ?? msg.player_number ?? msg.sender_player_number) === Number(currentPlayer.player_number);
       bubble.className = "chat-bubble" + (mine ? " mine" : "");
       const who = document.createElement("span"); who.className="chat-sender";
       who.textContent = msg.display_name || msg.sender_name || (mine ? "YOU" : "OTHER PLAYER");
