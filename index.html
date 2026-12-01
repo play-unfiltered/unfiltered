@@ -1226,7 +1226,9 @@ button.primary:not(:disabled):hover{box-shadow:0 0 27px #b767ff80,inset 0 1px 0 
 #sessionMenuToggle{width:auto;min-height:40px;margin:0 0 0 auto;display:block;padding:8px 13px;background:#251331eF;font-size:11px}
 #sessionMenuOptions{margin-top:6px;padding:7px;border:1px solid #a76ad0;border-radius:14px;background:#160d21f5;box-shadow:0 10px 30px #000b}
 #sessionMenuOptions button{font-size:11px;min-height:42px;padding:9px;margin:3px 0}
-#unreadChat{color:#ff90e3}
+#unreadChat{display:inline-block;min-width:19px;padding:2px 5px;border-radius:999px;background:#e83d94;color:white;font-weight:800;font-size:11px;text-align:center}
+#unreadChat.hidden{display:none!important}
+#sessionMenuToggle.has-unread{border-color:#ff79d6;box-shadow:0 0 13px #ed58b577}
 #liveChat{position:fixed;bottom:12px;right:12px;z-index:60;width:min(390px,calc(100vw - 24px));height:min(510px,75dvh);padding:14px;border:1px solid #ba82e0;border-radius:18px;background:#140b1ef7;box-shadow:0 12px 45px #000d;display:flex;flex-direction:column;gap:8px}
 #liveChat.hidden{display:none!important}
 .chat-heading{display:flex;align-items:center;justify-content:space-between;color:#f1d5ff}
@@ -1315,9 +1317,9 @@ button.primary:not(:disabled):hover{box-shadow:0 0 27px #b767ff80,inset 0 1px 0 
 
   <!-- SECURE GAME MENU -->
   <div id="sessionMenu" class="hidden" aria-label="Game controls">
-    <button type="button" id="sessionMenuToggle" onclick="toggleSessionMenu()" aria-expanded="false" aria-controls="sessionMenuOptions">☰ MENU</button>
+    <button type="button" id="sessionMenuToggle" onclick="toggleSessionMenu()" aria-expanded="false" aria-controls="sessionMenuOptions">☰ MENU <span id="menuUnreadBadge" class="hidden" aria-label="Unread chat messages"></span></button>
     <div id="sessionMenuOptions" class="hidden">
-      <button type="button" onclick="toggleChat(true)">💬 LIVE CHAT <span id="unreadChat" class="hidden">●</span></button>
+      <button type="button" onclick="toggleChat(true)">💬 LIVE CHAT <span id="unreadChat" class="hidden">0</span></button>
       <button type="button" onclick="leaveCurrentGame()">↩ LEAVE GAME</button>
       <button type="button" id="endGameMenuButton" class="hidden" onclick="endCurrentGame()">✕ END GAME (HOST)</button>
     </div>
@@ -2717,6 +2719,56 @@ let chatBusy = false;
 let chatFetchBusy = false;
 let lastChatFingerprint = "";
 let lastChatCount = 0;
+let chatNotificationsReady = false;
+let seenChatIds = new Set();
+let unreadChatIds = new Set();
+let notificationAudioContext = null;
+function messageIdentity(msg) {
+  return String(msg.id ?? [msg.created_at, msg.sender_number, msg.message].join("|"));
+}
+function isOwnChatMessage(msg) {
+  return typeof msg.is_mine === "boolean" ? msg.is_mine : Number(msg.sender_number ?? msg.player_number ?? msg.sender_player_number) === Number(currentPlayer?.player_number);
+}
+function updateUnreadChatBadge() {
+  const count = unreadChatIds.size;
+  const badge = document.getElementById("unreadChat");
+  const menuBadge = document.getElementById("menuUnreadBadge");
+  const toggle = document.getElementById("sessionMenuToggle");
+  badge.textContent = String(count);
+  badge.classList.toggle("hidden", count === 0);
+  menuBadge.textContent = count ? (count > 99 ? "99+" : String(count)) : "";
+  menuBadge.classList.toggle("hidden", count === 0);
+  toggle.classList.toggle("has-unread", count > 0);
+}
+function playChatNotification() {
+  try {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) return;
+    if (!notificationAudioContext) notificationAudioContext = new AudioContextClass();
+    if (notificationAudioContext.state !== "running") return;
+    const now = notificationAudioContext.currentTime;
+    for (const [i, freq] of [660, 880].entries()) {
+      const oscillator = notificationAudioContext.createOscillator();
+      const volume = notificationAudioContext.createGain();
+      oscillator.type = "sine";
+      oscillator.frequency.value = freq;
+      volume.gain.setValueAtTime(0.0001, now + i * 0.11);
+      volume.gain.exponentialRampToValueAtTime(0.075, now + i * 0.11 + 0.012);
+      volume.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.11 + 0.105);
+      oscillator.connect(volume).connect(notificationAudioContext.destination);
+      oscillator.start(now + i * 0.11);
+      oscillator.stop(now + i * 0.11 + 0.11);
+    }
+  } catch (_) { /* Sound may be restricted by browser settings. */ }
+}
+document.addEventListener("pointerdown", () => {
+  try {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) return;
+    if (!notificationAudioContext) notificationAudioContext = new AudioContextClass();
+    if (notificationAudioContext.state === "suspended") void notificationAudioContext.resume().catch(() => {});
+  } catch (_) {}
+}, {passive:true});
 let chatOpened = false;
 let sessionClosing = false;
 let waitingRoomCancelled = false;
@@ -2740,7 +2792,7 @@ function toggleSessionMenu() {
 function toggleChat(open) {
   chatOpened = Boolean(open);
   document.getElementById("liveChat").classList.toggle("hidden", !chatOpened);
-  document.getElementById("unreadChat").classList.add("hidden");
+  if (chatOpened) { unreadChatIds.clear(); updateUnreadChatBadge(); }
   document.getElementById("sessionMenuOptions").classList.add("hidden");
   if (chatOpened) { void fetchChatMessages(); document.getElementById("chatInput").focus(); }
 }
@@ -2771,7 +2823,26 @@ async function fetchChatMessages() {
     const messages = Array.isArray(data.messages) ? data.messages : Array.isArray(data.chat_messages) ? data.chat_messages : [];
     const fingerprint = JSON.stringify(messages);
     if (fingerprint === lastChatFingerprint) return;
-    if (!chatOpened && messages.length > lastChatCount) document.getElementById("unreadChat").classList.remove("hidden");
+    if (!chatNotificationsReady) {
+      // Existing messages on joining/reloading are history, not new notifications.
+      messages.forEach(msg => seenChatIds.add(messageIdentity(msg)));
+      chatNotificationsReady = true;
+    } else {
+      let newIncoming = false;
+      for (const msg of messages) {
+        const id = messageIdentity(msg);
+        if (!seenChatIds.has(id)) {
+          seenChatIds.add(id);
+          if (!isOwnChatMessage(msg) && !chatOpened) {
+            unreadChatIds.add(id);
+            newIncoming = true;
+          }
+        }
+      }
+      if (newIncoming) playChatNotification();
+    }
+    if (chatOpened) unreadChatIds.clear();
+    updateUnreadChatBadge();
     lastChatCount = messages.length;
     lastChatFingerprint = fingerprint;
     const box = document.getElementById("chatMessages");
@@ -2779,7 +2850,7 @@ async function fetchChatMessages() {
     if (!messages.length) { const p = document.createElement("p"); p.className="small"; p.textContent="No messages yet. Say hello! 💜"; box.append(p); return; }
     for (const msg of messages) {
       const bubble = document.createElement("div");
-      const mine = typeof msg.is_mine === "boolean" ? msg.is_mine : Number(msg.sender_number ?? msg.player_number ?? msg.sender_player_number) === Number(currentPlayer.player_number);
+      const mine = isOwnChatMessage(msg);
       bubble.className = "chat-bubble" + (mine ? " mine" : "");
       const who = document.createElement("span"); who.className="chat-sender";
       who.textContent = msg.display_name || msg.sender_name || (mine ? "YOU" : "OTHER PLAYER");
@@ -2817,6 +2888,7 @@ function clearLocalGame() {
   currentRoom = null; currentPlayer = null; currentRoundId = null;
   currentRoundNumber = 0; canChooseQuestion = false;
   lastChatCount = 0; lastChatFingerprint = "";
+  chatNotificationsReady = false; seenChatIds.clear(); unreadChatIds.clear(); updateUnreadChatBadge();
   document.getElementById("chatMessages").replaceChildren();
   document.getElementById("chatInput").value = "";
   toggleChat(false);
