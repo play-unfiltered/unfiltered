@@ -1221,6 +1221,24 @@ button.primary:not(:disabled):hover{box-shadow:0 0 27px #b767ff80,inset 0 1px 0 
 @media(max-width:380px){#game #categories button{min-height:90px}#home .card{padding:24px 17px}}
 @media(prefers-reduced-motion:reduce){#game #question,#game #answerReveal{animation:none}}
 
+/* Online room controls — compact and mobile friendly */
+#sessionMenu{position:fixed;top:12px;right:12px;z-index:50;width: min(225px,65vw)}
+#sessionMenuToggle{width:auto;min-height:40px;margin:0 0 0 auto;display:block;padding:8px 13px;background:#251331eF;font-size:11px}
+#sessionMenuOptions{margin-top:6px;padding:7px;border:1px solid #a76ad0;border-radius:14px;background:#160d21f5;box-shadow:0 10px 30px #000b}
+#sessionMenuOptions button{font-size:11px;min-height:42px;padding:9px;margin:3px 0}
+#unreadChat{color:#ff90e3}
+#liveChat{position:fixed;bottom:12px;right:12px;z-index:60;width:min(390px,calc(100vw - 24px));height:min(510px,75dvh);padding:14px;border:1px solid #ba82e0;border-radius:18px;background:#140b1ef7;box-shadow:0 12px 45px #000d;display:flex;flex-direction:column;gap:8px}
+#liveChat.hidden{display:none!important}
+.chat-heading{display:flex;align-items:center;justify-content:space-between;color:#f1d5ff}
+.chat-heading button{width:42px;min-height:38px;margin:0;padding:5px}
+#chatMessages{flex:1;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:8px;padding:10px;background:#0d0816;border-radius:12px}
+.chat-bubble{padding:10px 12px;border-radius:12px;max-width:90%;background:#2d1b3b;overflow-wrap:anywhere;white-space:pre-wrap;font-size:13px;line-height:1.5}
+.chat-bubble.mine{align-self:flex-end;background:#532778}
+.chat-bubble .chat-sender{font-size:10px;color:#e5baff;font-weight:800;display:block;margin-bottom:4px}
+#chatForm{display:flex;gap:7px}
+#chatInput{flex:1;min-width:0;padding:11px;border:1px solid #9b65b8;border-radius:11px;background:#0d0816;color:white;font-size:16px}
+#chatSendButton{width:72px;min-height:44px;padding:7px;font-size:11px;margin:0}
+#chatError{margin:0;color:#e9b4dd;font-size:11px}
 </style>
 </head>
 <body>
@@ -1295,9 +1313,29 @@ button.primary:not(:disabled):hover{box-shadow:0 0 27px #b767ff80,inset 0 1px 0 
     </div>
   </section>
 
+  <!-- SECURE GAME MENU -->
+  <div id="sessionMenu" class="hidden" aria-label="Game controls">
+    <button type="button" id="sessionMenuToggle" onclick="toggleSessionMenu()" aria-expanded="false" aria-controls="sessionMenuOptions">☰ MENU</button>
+    <div id="sessionMenuOptions" class="hidden">
+      <button type="button" onclick="toggleChat(true)">💬 LIVE CHAT <span id="unreadChat" class="hidden">●</span></button>
+      <button type="button" onclick="leaveCurrentGame()">↩ LEAVE GAME</button>
+      <button type="button" id="endGameMenuButton" class="hidden" onclick="endCurrentGame()">✕ END GAME (HOST)</button>
+    </div>
+  </div>
+  <section id="liveChat" class="hidden" aria-label="Live game chat">
+    <div class="chat-heading"><strong>💬 LIVE CHAT</strong><button type="button" onclick="toggleChat(false)" aria-label="Close chat">✕</button></div>
+    <p class="small">Messages are separate from Dare Me proof and are deleted when the game ends.</p>
+    <div id="chatMessages" role="log" aria-live="polite"><p class="small">No messages yet. Say hello! 💜</p></div>
+    <form id="chatForm" onsubmit="sendChatMessage(event)">
+      <input id="chatInput" type="text" maxlength="1000" autocomplete="off" placeholder="Message your player..." aria-label="Chat message" required>
+      <button id="chatSendButton" type="submit">SEND</button>
+    </form>
+    <p id="chatError" class="small" role="status"></p>
+  </section>
+
   <!-- WAITING ROOM -->
   <section id="waitingScreen" class="hidden">
-    <button onclick="goHome()">← BACK</button>
+    <button onclick="handleBackNavigation()">← BACK</button>
     <h2>WAITING ROOM</h2>
 
     <div class="card">
@@ -1320,7 +1358,7 @@ button.primary:not(:disabled):hover{box-shadow:0 0 27px #b767ff80,inset 0 1px 0 
 
   <!-- CATEGORY AND QUESTION GAME -->
   <section id="game" class="hidden">
-    <button onclick="goHome()">← BACK</button>
+    <button onclick="handleBackNavigation()">← BACK</button>
 
     <h2 id="modeTitle">FRIEND MODE</h2>
     <p>Choose a category</p>
@@ -1435,7 +1473,9 @@ const categoryNames = {
   deepAndEmotional: "Deep & Emotional",
   passionAndIntimacy: "Passion & Intimacy",
   secretsAndConfessions: "Secrets & Confessions",
-  daringDesires: "Daring Desires"
+  daringDesires: "Daring Desires",
+  chaos: "😈 Chaos Deck",
+  kinky: "🔥 Kinky Deck"
 };
 
 let currentPlayStyle = "online";
@@ -1685,7 +1725,8 @@ async function startMultiplayerGame() {
   }
 
   try {
-    while (true) {
+    waitingRoomCancelled = false;
+    while (!waitingRoomCancelled && isOnlineGame()) {
       const response = await fetch(
         SUPABASE_URL + "/functions/v1/room-status",
         {
@@ -1702,6 +1743,7 @@ async function startMultiplayerGame() {
       );
 
       const result = await response.json();
+      if (waitingRoomCancelled || !isOnlineGame()) return;
 
       if (!response.ok || !result.success) {
         throw new Error(result.error || "Could not check room.");
@@ -1744,6 +1786,7 @@ function showScreen(screenId) {
   });
 
   document.getElementById(screenId).classList.remove("hidden");
+  updateSessionMenu();
 }
 
 function showCreateScreen(mode) {
@@ -2454,6 +2497,10 @@ async function checkGameState() {
       throw new Error(result.error || "Could not load room status.");
     }
 
+    if (result.room_status === "finished" || result.status === "finished" || result.room?.status === "finished") {
+      handleFinishedGame();
+      return;
+    }
     const round = result.current_round;
     const turnStatus = document.getElementById("turnStatus");
     const me = Number(currentPlayer.player_number);
@@ -2612,6 +2659,7 @@ function startGamePolling() {
   if (gamePoll) clearInterval(gamePoll);
 
   gamePoll = setInterval(checkGameState, 3000);
+  startChatPolling();
 }
 
   document.addEventListener("visibilitychange", () => {
@@ -2654,12 +2702,156 @@ function stopTimer() {
 }
 
 function goHome() {
+  stopChatPolling();
   stopTimer();
   if (gamePoll) clearInterval(gamePoll);
   gamePoll = null;
   document.getElementById("game").classList.add("hidden");
   document.getElementById("home").classList.remove("hidden");
+  updateSessionMenu();
 }
+
+// ===== UNFILTERED: authenticated chat and room lifecycle =====
+let chatPoll = null;
+let chatBusy = false;
+let chatFetchBusy = false;
+let lastChatFingerprint = "";
+let lastChatCount = 0;
+let chatOpened = false;
+let sessionClosing = false;
+let waitingRoomCancelled = false;
+
+function updateSessionMenu() {
+  const screen = ["waitingScreen", "game"].find(id => !document.getElementById(id).classList.contains("hidden"));
+  const visible = Boolean(screen && isOnlineGame());
+  document.getElementById("sessionMenu").classList.toggle("hidden", !visible);
+  document.getElementById("endGameMenuButton").classList.toggle("hidden", !visible || Number(currentPlayer?.player_number) !== 1);
+  if (!visible) {
+    document.getElementById("sessionMenuOptions").classList.add("hidden");
+    toggleChat(false);
+    stopChatPolling();
+  } else startChatPolling();
+}
+function toggleSessionMenu() {
+  const panel = document.getElementById("sessionMenuOptions");
+  panel.classList.toggle("hidden");
+  document.getElementById("sessionMenuToggle").setAttribute("aria-expanded", String(!panel.classList.contains("hidden")));
+}
+function toggleChat(open) {
+  chatOpened = Boolean(open);
+  document.getElementById("liveChat").classList.toggle("hidden", !chatOpened);
+  document.getElementById("unreadChat").classList.add("hidden");
+  document.getElementById("sessionMenuOptions").classList.add("hidden");
+  if (chatOpened) { void fetchChatMessages(); document.getElementById("chatInput").focus(); }
+}
+async function gameApi(functionName, payload = {}) {
+  if (!isOnlineGame()) throw new Error("No active online room.");
+  const response = await fetch(SUPABASE_URL + "/functions/v1/" + functionName, {
+    method: "POST",
+    headers: {"Content-Type":"application/json", "apikey":SUPABASE_ANON_KEY},
+    body: JSON.stringify({room_code:currentRoom.room_code,player_token:currentPlayer.player_token,...payload})
+  });
+  let data;
+  try { data = await response.json(); } catch { throw new Error("Unexpected server response (" + response.status + ")"); }
+  if (!response.ok || data.success === false) throw new Error(data.error || data.message || "Request failed (" + response.status + ")");
+  return data;
+}
+function stopChatPolling() { if (chatPoll) clearInterval(chatPoll); chatPoll = null; }
+function startChatPolling() {
+  if (!isOnlineGame() || chatPoll) return;
+  chatPoll = setInterval(() => { if (!document.hidden) void fetchChatMessages(); }, 3000);
+  void fetchChatMessages();
+}
+async function fetchChatMessages() {
+  if (!isOnlineGame() || chatFetchBusy || sessionClosing) return;
+  chatFetchBusy = true;
+  try {
+    const data = await gameApi("get-chat-messages");
+    if (data.status === "finished" || data.room_status === "finished") { handleFinishedGame(); return; }
+    const messages = Array.isArray(data.messages) ? data.messages : Array.isArray(data.chat_messages) ? data.chat_messages : [];
+    const fingerprint = JSON.stringify(messages);
+    if (fingerprint === lastChatFingerprint) return;
+    if (!chatOpened && messages.length > lastChatCount) document.getElementById("unreadChat").classList.remove("hidden");
+    lastChatCount = messages.length;
+    lastChatFingerprint = fingerprint;
+    const box = document.getElementById("chatMessages");
+    box.replaceChildren();
+    if (!messages.length) { const p = document.createElement("p"); p.className="small"; p.textContent="No messages yet. Say hello! 💜"; box.append(p); return; }
+    for (const msg of messages) {
+      const bubble = document.createElement("div");
+      const mine = Number(msg.player_number || msg.sender_player_number) === Number(currentPlayer.player_number);
+      bubble.className = "chat-bubble" + (mine ? " mine" : "");
+      const who = document.createElement("span"); who.className="chat-sender";
+      who.textContent = msg.display_name || msg.sender_name || (mine ? "YOU" : "OTHER PLAYER");
+      const body = document.createElement("span");
+      body.textContent = String(msg.message_text ?? msg.message ?? msg.content ?? "");
+      bubble.append(who,body); box.append(bubble);
+    }
+    box.scrollTop = box.scrollHeight;
+    document.getElementById("chatError").textContent = "";
+  } catch (err) { if (chatOpened) document.getElementById("chatError").textContent = "Chat: " + err.message; }
+  finally { chatFetchBusy = false; }
+}
+async function sendChatMessage(event) {
+  event.preventDefault();
+  if (chatBusy || sessionClosing) return;
+  const input = document.getElementById("chatInput");
+  const message = input.value.trim();
+  if (!message) return;
+  chatBusy = true;
+  const button = document.getElementById("chatSendButton"); button.disabled = true;
+  try {
+    await gameApi("send-chat-message", {message_text:message, message:message});
+    input.value = "";
+    await fetchChatMessages();
+  } catch (err) { document.getElementById("chatError").textContent = "Could not send: " + err.message; }
+  finally { chatBusy = false; button.disabled = false; }
+}
+function clearLocalGame() {
+  waitingRoomCancelled = true;
+  stopChatPolling();
+  if (gamePoll) clearInterval(gamePoll);
+  gamePoll = null;
+  stopTimer();
+  localStorage.removeItem("unfilteredRoomSession");
+  currentRoom = null; currentPlayer = null; currentRoundId = null;
+  currentRoundNumber = 0; canChooseQuestion = false;
+  lastChatCount = 0; lastChatFingerprint = "";
+  document.getElementById("chatMessages").replaceChildren();
+  document.getElementById("chatInput").value = "";
+  toggleChat(false);
+  sessionClosing = false;
+  showScreen("home");
+}
+function handleFinishedGame() {
+  if (sessionClosing) return;
+  clearLocalGame();
+  alert("This game has ended. Chat messages have been cleared.");
+}
+async function leaveCurrentGame() {
+  if (!isOnlineGame() || sessionClosing) return;
+  if (!confirm("Leave this room? The game will not be ended for the other player.")) return;
+  sessionClosing = true;
+  try {
+    await gameApi("leave-game");
+    clearLocalGame();
+  } catch (err) { sessionClosing = false; alert("Could not leave game: " + err.message); }
+}
+async function endCurrentGame() {
+  if (!isOnlineGame() || sessionClosing || Number(currentPlayer.player_number) !== 1) return;
+  if (!confirm("END THIS GAME for both players? All chat messages will be permanently deleted.")) return;
+  sessionClosing = true;
+  try {
+    await gameApi("end-game");
+    clearLocalGame();
+    alert("Game ended. Chat cleared for both players.");
+  } catch (err) { sessionClosing = false; alert("Could not end game: " + err.message); }
+}
+function handleBackNavigation() {
+  if (isOnlineGame()) { toggleSessionMenu(); return; }
+  goHome();
+}
+
   restoreRoomSession();
 </script>
 </body>

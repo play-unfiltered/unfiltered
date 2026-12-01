@@ -798,3 +798,50 @@ window.UNFILTERED_QUESTIONS = {
     ]
   }
 };
+
+
+// Optional, separately selectable decks. Existing questions remain unchanged.
+window.UNFILTERED_QUESTIONS.friends.chaos = [
+  "Send the funniest harmless meme in your camera roll using the chat or a description.",
+  "Let your partner pick three random words. Invent a dramatic story using all three.",
+  "Describe your last saved photo without showing anything private. Your partner guesses what it is.",
+  "Create a ridiculous headline about your partner and defend it like breaking news.",
+  "Both invent an outrageous fake backstory for how you met. Vote on the better one.",
+  "Tell your partner to choose a harmless household item. Give it a dramatic villain origin story.",
+  "Share a bizarre but safe conspiracy theory you invented on the spot.",
+  "Choose three emojis for your partner. They must explain the story behind them.",
+  "Describe the most chaotic thing you've done this month in exactly five words.",
+  "Give your partner a ridiculous superhero name and their most useless superpower.",
+  "Send a harmless reaction GIF or describe the perfect one for your current mood.",
+  "Challenge your partner to a 30-second no-laugh contest over chat or video.",
+  "Confess the weirdest harmless item currently within arm's reach.",
+  "Invent a terrible dating-app bio for a fictional supervillain.",
+  "Your partner gives you a random topic. Deliver a wildly dramatic acceptance speech about it.",
+  "Write a fake one-star review of your own terrible decision-making.",
+  "Create a new holiday and explain its completely ridiculous traditions.",
+  "Tell your partner the last song you played. They invent an absurd music video for it.",
+  "Swap roles for one question and answer as each other, then reveal what you got wrong.",
+  "Pick an object in the room and pitch it as a luxury product."
+];
+window.UNFILTERED_QUESTIONS.lovers.kinky = [
+  "What's one playful power dynamic you'd be curious to talk about, with clear boundaries?",
+  "Do you prefer taking the lead, following your partner's lead, or switching roles?",
+  "What's a cheeky but comfortable way to build anticipation between us?",
+  "Is there a fantasy you've wanted to discuss without any pressure to act on it?",
+  "What's a word or phrase that makes flirting especially exciting for you?",
+  "How would you want us to communicate a clear stop or pause signal?",
+  "What helps you feel safe when discussing something adventurous?",
+  "Would you rather plan a daring date together or be surprised within agreed boundaries?",
+  "What's one new experience you might explore together after talking through limits?",
+  "What kind of teasing do you enjoy, and what kind would you rather avoid?",
+  "What's a boundary you want to be able to state without awkwardness?",
+  "What makes trust especially important when exploring adventurous intimacy?",
+  "What's something bold you find attractive that doesn't involve physical touch?",
+  "How would you like a partner to check in with you during a new experience?",
+  "What's a playful scenario you'd enjoy role-playing through words alone?",
+  "What would make a fantasy feel exciting rather than intimidating?",
+  "Do you enjoy anticipation more when it's verbal, visual, or a surprise?",
+  "What's a small, daring gesture you'd happily say yes to?",
+  "How do you feel about setting a yes/maybe/no list together?",
+  "What would your ideal aftercare or reconnecting moment look like?"
+];
