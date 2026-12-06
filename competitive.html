@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Competitive Mode | UNFILTERED</title>
+  <link rel="stylesheet" href="competitive.css">
+  <script defer src="questions.js"></script>
+  <script defer src="competitive.js"></script>
+</head>
+<body>
+  <header>
+    <a href="index.html">UNFILTERED</a>
+    <p>Your secrets. Your rules. Your game.</p>
+  </header>
+  <main>
+    <p id="notice" role="status" aria-live="polite"></p>
+    <section id="entry" class="card">
+      <h1>Competitive Mode</h1>
+      <label>Game mode
+        <select id="mode"><option value="friends">Friends</option><option value="lovers">Lovers</option></select>
+      </label>
+      <label>Nickname <small>Optional</small><input id="name" maxlength="20" autocomplete="nickname"></label>
+      <button id="create" class="primary">Create competitive room</button>
+      <form id="join">
+        <label>Six-character room code<input id="code" maxlength="6" minlength="6" autocapitalize="characters" required></label>
+        <button>Join competitive room</button>
+      </form>
+      <a href="index.html">← Back to Classic</a>
+    </section>
+    <section id="room" hidden>
+      <section id="board" class="card" aria-label="Scoreboard"></section>
+      <section id="stage" class="card"></section>
+      <section id="tools" aria-label="Match controls"></section>
+      <details id="chat" class="card" hidden>
+        <summary id="chatTitle">Live chat</summary>
+        <div id="messages" role="log" aria-live="polite"></div>
+        <form id="chatForm">
+          <label>Message<input id="message" maxlength="500" autocomplete="off" required></label>
+          <button>Send</button>
+        </form>
+      </details>
+    </section>
+    <dialog id="forfeitDialog">
+      <form method="dialog">
+        <h2>Forfeit this match?</h2>
+        <p>Your opponent gets the win. This decision is irreversible.</p>
+        <button value="cancel" autofocus>Keep playing</button>
+        <button value="confirm" class="danger">Confirm forfeit</button>
+      </form>
+    </dialog>
+    <aside id="plot" class="cinematic" hidden aria-live="assertive">
+      <strong>PLOT TWIST</strong>
+      <p>Fifty points down. Still took the crown.</p>
+      <button id="dismissPlot">See results</button>
+    </aside>
+    <div id="achievement" role="status" aria-live="polite"></div>
+  </main>
+</body>
+</html>

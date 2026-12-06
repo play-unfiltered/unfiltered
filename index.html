@@ -698,7 +698,7 @@ header {
       rgba(12, 7, 18, 0.45) 65%,
       #100b17 100%
     ),
-    url("welcome-art.png");
+    url("gothic-midnight-bg.webp");
   background-size: cover;
   background-position: center 35%;
   background-repeat: no-repeat;
@@ -1182,7 +1182,7 @@ body{overflow-x:hidden}
 body:has(#home:not(.hidden)){background:#0b0711}
 body:has(#home:not(.hidden))::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(180deg,rgba(9,5,14,.1),rgba(9,5,14,.34) 45%,rgba(9,5,14,.48)),url("gothic-midnight-bg.webp") center center/cover no-repeat;opacity:.95}
 body:has(#home:not(.hidden)) main{position:relative}
-body:has(#home:not(.hidden)) header{background-image:linear-gradient(to bottom,rgba(12,7,18,.15),rgba(12,7,18,.45) 65%,#100b17 100%),url("welcome-art.png");background-position:center 35%;background-size:cover}
+body:has(#home:not(.hidden)) header{background-image:linear-gradient(to bottom,rgba(12,7,18,.15),rgba(12,7,18,.45) 65%,#100b17 100%),url("gothic-midnight-bg.webp");background-position:center 35%;background-size:cover}
 #home .card{background:linear-gradient(155deg,rgba(33,16,45,.82),rgba(10,7,18,.86) 80%);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(221,163,255,.65);box-shadow:0 12px 42px #05020bbb,0 0 32px #a24ef244,inset 0 1px 0 #fff3}
 #home h2{color:#f3e6ff;text-shadow:0 0 18px #b767ff}
 #home button{box-shadow:0 10px 25px #080311bb,0 0 20px #8d35d155;backdrop-filter:blur(8px)}
@@ -1297,7 +1297,8 @@ button.primary:not(:disabled):hover{box-shadow:0 0 27px #b767ff80,inset 0 1px 0 
         CREATE ROOM
       </button>
 
-      <button onclick="showJoinScreen()">JOIN AN EXISTING GAME</button>
+      <button onclick="openCompetitive()">⚔ COMPETITIVE — 20-ROUND SHOWDOWN</button>
+      <button onclick="showJoinScreen()">JOIN AN EXISTING CLASSIC GAME</button>
     </div>
   </section>
 
@@ -1453,7 +1454,6 @@ button.primary:not(:disabled):hover{box-shadow:0 0 27px #b767ff80,inset 0 1px 0 
 <footer>UNFILTERED © 2026<br>CONNECT • CONFESS • CHALLENGE</footer>
 
 <script src="questions.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 let currentMode = "friends";
 let currentQuestion = "";
@@ -1477,18 +1477,16 @@ const categoryNames = {
   secretsAndConfessions: "Secrets & Confessions",
   daringDesires: "Daring Desires",
   chaos: "😈 Chaos Deck",
-  kinky: "🔥 Kinky Deck"
+  kinky: "🔥 Kinky Deck",
+  readMyMind: "Read My Mind",
+  theVerdict: "The Verdict",
+  loveInAction: "Love in Action"
 };
 
 let currentPlayStyle = "online";
   
 const SUPABASE_URL = "https://jmsxcnckfnftrvzwbsba.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_7m5k-3hU5AwSlHLxtyQqIw_XAy2ftRL";
-
-const supabaseClient = window.supabase.createClient(
-  SUPABASE_URL,
-  SUPABASE_ANON_KEY
-);
 
 let currentRoom = null;
 let currentPlayer = null;
@@ -1810,6 +1808,12 @@ function selectPlayStyle(style) {
   document.getElementById("passPlayButton").classList.toggle(
     "primary", style === "pass_play"
   );
+}
+
+function openCompetitive() {
+  const page = new URL("competitive.html", location.href);
+  page.searchParams.set("mode", currentMode);
+  location.assign(page);
 }
 
 function showJoinScreen() {
