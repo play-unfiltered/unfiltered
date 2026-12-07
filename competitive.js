@@ -22,6 +22,7 @@ catch { session = null; }
 let game = null;
 let stageKey = null;
 let busy = false;
+let statusRequest = null;
 let offset = 0;
 let recorder = null;
 let recording = null;
@@ -99,15 +100,33 @@ function setState(state) {
   render();
 }
 
-async function perform(action, data = {}) {
-  if (busy || !session) return false;
+async function perform(action, data = {}, feedback = $("notice")) {
+  if (!session) return false;
+  if (action === "status") {
+    if (busy || statusRequest) return false;
+    statusRequest = request(action).catch(error => { $("notice").textContent = error.message; });
+    try { await statusRequest; }
+    finally { statusRequest = null; }
+    return true;
+  }
+  if (busy) {
+    feedback.textContent = "Another action is in progress. Please try again.";
+    return false;
+  }
+  const activeSession = session;
+  const epoch = game?.epoch;
   busy = true;
   try {
-    await request(action, data);
-    if (action !== "status" && game) $("notice").textContent = "";
-    return true;
+    if (statusRequest) await statusRequest;
+    if (session !== activeSession || game?.epoch !== epoch) {
+      feedback.textContent = "The game has moved on. Check the current challenge.";
+      return false;
+    }
+    const result = await request(action, data);
+    if (game) feedback.textContent = "";
+    return result;
   } catch (error) {
-    $("notice").textContent = error.message;
+    feedback.textContent = error.message;
     return false;
   } finally { busy = false; }
 }
@@ -310,20 +329,27 @@ function showProofForm(stage) {
     }
   }
   type.addEventListener("change", renderFields);
-  node("button", "Mark challenge complete", form, "primary");
+  const submit = node("button", "Mark challenge complete", form, "primary");
+  const feedback = node("p", "", form);
+  feedback.setAttribute("role", "status");
   form.addEventListener("submit", async event => {
     event.preventDefault();
+    if (submit.disabled) return;
     if (recorder?.state === "recording") {
-      $("notice").textContent = "Stop your recording before submitting.";
+      feedback.textContent = "Stop your recording before submitting.";
       return;
     }
+    submit.disabled = true;
+    feedback.textContent = "Submitting for review…";
     try {
       const epoch = game.epoch;
       const kind = type.value;
       const proof = kind === "none" ? null : kind === "text" ? {kind, text:proofInput.value}
         : await readMedia(proofInput.files[0] || (kind === "voice" && recording), kind);
-      if (game?.epoch === epoch) perform("complete", {proof});
-    } catch (error) { $("notice").textContent = error.message; }
+      if (game?.epoch === epoch) await perform("complete", {proof}, feedback);
+      else $("notice").textContent = "The challenge changed before your proof could be submitted.";
+    } catch (error) { feedback.textContent = error.message; }
+    finally { submit.disabled = false; }
   });
   actionButton(stage, "Skip and replace prompt", "skip");
   button(stage, "Withdraw without using a skip", () => {
@@ -332,12 +358,21 @@ function showProofForm(stage) {
 }
 
 async function showProof(container, el) {
-  if (busy) return;
-  busy = true;
+  if (el.disabled) return;
+  el.disabled = true;
+  const feedback = container.querySelector("[role=status]") || node("p", "", container);
+  feedback.textContent = "Loading proof…";
+  feedback.setAttribute("role", "status");
   const epoch = game.epoch;
   try {
-    const {proof} = await request("proof");
-    if (game?.epoch !== epoch || !container.isConnected || !proof) return;
+    const result = await perform("proof", {}, feedback);
+    if (!result || game?.epoch !== epoch || !container.isConnected) return;
+    const {proof} = result;
+    if (!proof) {
+      feedback.textContent = "Proof is no longer available.";
+      return;
+    }
+    feedback.remove();
     el.remove();
     if (proof.kind === "text") node("p", proof.text, container);
     else {
@@ -346,10 +381,11 @@ async function showProof(container, el) {
       media.controls = true;
       media.playsInline = true;
       media.alt = "Challenge proof";
+      media.addEventListener("error", () => node("p", "This browser could not play or display the proof.", container), {once:true});
       media.src = `data:${proof.mime};base64,${proof.base64}`;
     }
-  } catch (error) { $("notice").textContent = error.message; }
-  finally { busy = false; }
+  } catch (error) { feedback.textContent = error.message; }
+  finally { el.disabled = false; }
 }
 
 function showChallenge(stage) {
