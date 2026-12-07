@@ -226,6 +226,24 @@ function choose(parent, label, values) {
   return select;
 }
 
+function showBinaryChoice(form, label, name) {
+  const group = node("fieldset", undefined, form);
+  node("legend", label, group);
+  for (const [value, caption] of [["A", "A · First option"], ["B", "B · Second option"]]) {
+    const option = node("label", undefined, group);
+    const radio = node("input", undefined, option);
+    radio.type = "radio";
+    radio.name = name;
+    radio.value = value;
+    radio.required = true;
+    Object.assign(radio.style, {
+      display: "inline-block", width: "1.25rem", minHeight: "0",
+      margin: "0 .65rem 0 0", verticalAlign: "middle",
+    });
+    node("span", caption, option);
+  }
+}
+
 function showAnswer(stage) {
   clock(stage);
   if (game.locked?.[game.you]) {
@@ -233,24 +251,32 @@ function showAnswer(stage) {
     return;
   }
   const form = node("form", undefined, stage);
-  const options = [["","Choose"],["A","A · First option"],["B","B · Second option"]];
   const binary = game.deck === "wouldYouRather";
   const prediction = binary || game.deck === "readMyMind";
-  const answer = binary ? choose(form, "Your choice", options)
-    : input(form, game.deck === "theVerdict" ? "State and defend your opinion" : "Your answer", "textarea");
-  answer.required = true;
-  answer.maxLength = 800;
+  let answer;
   let guess;
-  if (prediction) {
-    guess = binary ? choose(form, "Your opponent’s choice", options) : input(form, "Your prediction");
-    guess.required = true;
-    guess.maxLength = 400;
-    if (!binary) node("p", "Use a short answer. The prediction must match the opponent’s wording, ignoring case and extra spaces.", form, "muted");
+  if (binary) {
+    showBinaryChoice(form, "Your choice", "answer");
+    showBinaryChoice(form, "Your prediction of their choice", "guess");
+  } else {
+    answer = input(form, game.deck === "theVerdict" ? "State and defend your opinion" : "Your answer", "textarea");
+    answer.required = true;
+    answer.maxLength = 800;
+    if (prediction) {
+      guess = input(form, "Your prediction");
+      guess.required = true;
+      guess.maxLength = 400;
+      node("p", "Use a short answer. The prediction must match the opponent’s wording, ignoring case and extra spaces.", form, "muted");
+    }
   }
   node("button", "Lock " + (prediction ? "answer and prediction" : "answer"), form, "primary");
   form.addEventListener("submit", event => {
     event.preventDefault();
-    perform("answer", {answer:answer.value, guess:guess?.value});
+    const fields = binary ? new FormData(form) : null;
+    perform("answer", {
+      answer: binary ? fields.get("answer") : answer.value,
+      guess: binary ? fields.get("guess") : guess?.value,
+    });
   });
   actionButton(stage, "Skip prompt", "skip");
 }
