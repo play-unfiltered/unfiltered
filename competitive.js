@@ -296,7 +296,8 @@ async function readMedia(file, kind) {
     img.close();
     file = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", .82));
   }
-  if (!file || file.size > 2000000) throw new Error("Choose a photo or short recording under 2 MB.");
+  if (!file) throw new Error("Choose a file before marking the challenge complete.");
+  if (file.size > 2000000) throw new Error(kind === "photo" ? "Choose a smaller photo." : "Choose a recording under 2 MB.");
   const mime = file.type.split(";")[0];
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -322,10 +323,15 @@ function showProofForm(stage) {
       proofInput.maxLength = 2000;
     }
     if (["voice","photo","video"].includes(type.value)) {
-      proofInput = input(fields, type.value === "photo" ? "Choose a photo" : "Choose a recording under 2 MB");
+      proofInput = input(fields, {photo:"Choose a saved photo", video:"Choose a saved video under 2 MB", voice:"Choose an audio file under 2 MB"}[type.value]);
       proofInput.type = "file";
       proofInput.accept = {voice:"audio/*",photo:"image/jpeg,image/png,image/webp",video:"video/mp4,video/webm,video/3gpp"}[type.value];
-      if (type.value !== "voice") proofInput.setAttribute("capture", "environment");
+      const selected = node("p", "", fields, "muted");
+      selected.setAttribute("role", "status");
+      proofInput.addEventListener("change", () => {
+        const file = proofInput.files[0];
+        selected.textContent = file ? `Selected: ${file.name}` : "";
+      });
     }
     if (type.value === "voice" && navigator.mediaDevices?.getUserMedia && window.MediaRecorder) {
       button(fields, "Record voice memo", async el => {
