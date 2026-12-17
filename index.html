@@ -1251,6 +1251,7 @@ button.primary:not(:disabled):hover{box-shadow:0 0 27px #b767ff80,inset 0 1px 0 
 </header>
 
 <main>
+  <p id="classicStatus" class="small" role="status" hidden></p>
 
   <!-- WELCOME SCREEN -->
   <section id="home">
@@ -1309,10 +1310,10 @@ button.primary:not(:disabled):hover{box-shadow:0 0 27px #b767ff80,inset 0 1px 0 
     <p>Got a room code?</p>
 
     <div class="card">
-      <input id="roomCode" type="text" placeholder="Enter room code..." maxlength="6">
+      <input id="roomCode" aria-label="Room code" autocapitalize="characters" autocomplete="off" type="text" placeholder="Enter room code..." maxlength="6">
       <input id="joinPlayerName" type="text" placeholder="Enter your name..." maxlength="20">
 
-      <button class="primary" onclick="joinGameRoom()">JOIN ROOM</button>
+      <button id="classicJoinButton" class="primary" onclick="joinGameRoom()">JOIN ROOM</button>
     </div>
   </section>
 
@@ -1345,6 +1346,9 @@ button.primary:not(:disabled):hover{box-shadow:0 0 27px #b767ff80,inset 0 1px 0 
       <p>GAME CODE</p>
       <h1 id="displayRoomCode">------</h1>
       <button onclick="copyRoomCode()">COPY CODE</button>
+      <button onclick="copyClassicInvite()">COPY INVITE LINK</button>
+      <p id="classicInviteStatus" class="small" role="status"></p>
+      <input id="classicInviteFallback" type="url" aria-label="Invite link" readonly hidden>
 
       <h3>PLAYERS</h3>
       <div id="playerList">
@@ -1461,6 +1465,8 @@ let currentCategory = "";
 let currentLevel = "";
 let choosingDareLevel = false;
 let seconds = 60;
+let timerDeadline = null;
+let uploadedDareProof = null;
 let clock = null;
 
 const categoryNames = {
@@ -1536,15 +1542,42 @@ function saveRoomSession() {
   document.getElementById("joinPlayerName").value.trim() }));
 }
   
+function setClassicStatus(message = "") {
+  const status = document.getElementById("classicStatus");
+  status.hidden = !message;
+  status.textContent = message;
+}
+
+function classicRoomError(response, result) {
+  const error = new Error(response.status === 410
+    ? "This room has expired. Create a new room or ask for a fresh invite."
+    : result.error || "Could not connect to the room.");
+  error.roomUnavailable = [403, 404, 410].includes(response.status);
+  return error;
+}
+
+function applyClassicRoomMode(result) {
+  const mode = result.room?.game_mode;
+  if (mode === "friends" || mode === "lovers") {
+    currentMode = mode;
+    saveRoomSession();
+  }
+}
+
 async function restoreRoomSession() {
   const saved = localStorage.getItem("unfilteredRoomSession");
 
   if (!saved) return;
 
   try {
+    setClassicStatus("Reconnecting to your room…");
     const session = JSON.parse(saved);
 
-    if (!session.room || !session.player) return;
+    if (!session.room || !session.player) {
+      clearLocalGame();
+      setClassicStatus("This saved room could not be restored.");
+      return;
+    }
 
     currentRoom = session.room;
     currentPlayer = session.player;
@@ -1557,6 +1590,7 @@ async function restoreRoomSession() {
     const response = await fetch(
   SUPABASE_URL + "/functions/v1/room-status",
   {
+    signal: AbortSignal.timeout(10000),
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -1572,9 +1606,11 @@ async function restoreRoomSession() {
 const result = await response.json();
 
 if (!response.ok || !result.success) {
-  throw new Error(result.error || "Could not restore players.");
+  throw classicRoomError(response, result);
 }
 
+applyClassicRoomMode(result);
+setClassicStatus();
 document.getElementById("playerList").textContent =
   result.players.map(player =>
     player.display_name +
@@ -1586,7 +1622,9 @@ document.getElementById("playerList").textContent =
     showScreen("waitingScreen");
     startMultiplayerGame();
   } catch (error) {
-    console.error("Could not restore room:", error);
+    if (error.roomUnavailable || error instanceof SyntaxError) clearLocalGame();
+    else { currentRoom = null; currentPlayer = null; }
+    setClassicStatus(error.roomUnavailable ? error.message : "Could not restore the room. Refresh to try again.");
   }
 }
 
@@ -1652,11 +1690,15 @@ async function joinGameRoom() {
   const code = document.getElementById("roomCode").value.trim().toUpperCase();
   const name = document.getElementById("joinPlayerName").value.trim();
 
-  if (!code || !name) {
-    alert("Please enter your room code and player name.");
+  if (!/^[A-Z0-9]{6}$/.test(code) || !name) {
+    setClassicStatus("Enter a six-character room code and your name.");
     return;
   }
 
+  const button = document.getElementById("classicJoinButton");
+  if (button.disabled) return;
+  button.disabled = true;
+  setClassicStatus("Joining room…");
   try {
     const response = await fetch(
       SUPABASE_URL + "/functions/v1/join-room",
@@ -1676,13 +1718,16 @@ async function joinGameRoom() {
     const result = await response.json();
 
     if (!response.ok || !result.room_code) {
-      throw new Error(result.error || "Could not join room.");
+      throw classicRoomError(response, result);
     }
 
+    currentPlayStyle = "online";
     currentRoom = result;
     currentPlayer = result;
 
     saveRoomSession();
+    history.replaceState(history.state, "", location.pathname);
+    setClassicStatus();
 
     document.getElementById("displayRoomCode").textContent =
       result.room_code;
@@ -1697,7 +1742,33 @@ async function joinGameRoom() {
     startMultiplayerGame();
 
   } catch (error) {
-    alert("Joining room failed: " + error.message);
+    setClassicStatus("Could not join room. " + error.message);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function classicInviteUrl() {
+  const url = new URL(location.pathname, location.origin);
+  url.searchParams.set("classicRoom", currentRoom.room_code);
+  return url.href;
+}
+
+async function copyClassicInvite() {
+  if (!currentRoom?.room_code) return;
+  const link = classicInviteUrl();
+  const fallback = document.getElementById("classicInviteFallback");
+  const status = document.getElementById("classicInviteStatus");
+  try {
+    await navigator.clipboard.writeText(link);
+    fallback.hidden = true;
+    status.textContent = "Invite link copied.";
+  } catch {
+    fallback.value = link;
+    fallback.hidden = false;
+    fallback.focus();
+    fallback.select();
+    status.textContent = "Select and copy the invite link.";
   }
 }
 
@@ -1719,6 +1790,8 @@ async function startMultiplayerGame() {
     '#waitingScreen button[onclick="startMultiplayerGame()"]'
   );
 
+  if (button?.disabled) return;
+  const room = currentRoom;
   if (button) {
     button.disabled = true;
     button.textContent = "WAITING FOR PLAYER...";
@@ -1730,6 +1803,7 @@ async function startMultiplayerGame() {
       const response = await fetch(
         SUPABASE_URL + "/functions/v1/room-status",
         {
+          signal: AbortSignal.timeout(10000),
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -1743,10 +1817,10 @@ async function startMultiplayerGame() {
       );
 
       const result = await response.json();
-      if (waitingRoomCancelled || !isOnlineGame()) return;
+      if (waitingRoomCancelled || currentRoom !== room || !isOnlineGame()) return;
 
       if (!response.ok || !result.success) {
-        throw new Error(result.error || "Could not check room.");
+        throw classicRoomError(response, result);
       }
 document.getElementById("playerList").textContent =
   result.players.map(player =>
@@ -1754,6 +1828,8 @@ document.getElementById("playerList").textContent =
     (player.player_number === 1 ? " (Host)" : " (Player 2)")
   ).join(" • ");
       
+      applyClassicRoomMode(result);
+      setClassicStatus();
       if (result.players && result.players.length === 2) {
         if (button) button.textContent = "STARTING GAME...";
         startGame(currentMode === "friends" ? "Friends" : "Lovers");
@@ -1764,7 +1840,10 @@ document.getElementById("playerList").textContent =
       await new Promise(resolve => setTimeout(resolve, 3000));
     }
   } catch (error) {
-    alert("Could not start game: " + error.message);
+    if (currentRoom !== room) return;
+    if (error.roomUnavailable) clearLocalGame();
+    setClassicStatus(error.roomUnavailable ? error.message : "Could not check the room. Tap Start Game to try again.");
+  } finally {
     if (button) {
       button.disabled = false;
       button.textContent = "START GAME";
@@ -1846,6 +1925,7 @@ function renderCategories() {
 }
 
 function setCategoryAccess(enabled) {
+  enabled = enabled && !isPublishingQuestion;
   document.querySelectorAll("#categories button").forEach(button => {
     button.disabled = !enabled;
   });
@@ -1910,11 +1990,9 @@ function startGame(mode) {
   setRoundDisplay("YOUR QUESTION", "Choose a category to begin.");
 
   if (isOnlineGame()) {
-    const firstTurn = Number(currentPlayer.player_number) === 1;
-    turnStatus.textContent = firstTurn
-      ? "✳ YOUR TURN — CHOOSE THE FIRST QUESTION"
-      : "WAITING FOR THE HOST TO CHOOSE";
-    setCategoryAccess(firstTurn);
+    canChooseQuestion = false;
+    turnStatus.textContent = "Checking whose turn it is…";
+    setCategoryAccess(false);
     startGamePolling();
     checkGameState();
   } else {
@@ -1963,6 +2041,7 @@ function resetQuestionDeck(category, level = "") {
 // Retrieve the latest shared history immediately before choosing an online question.
 async function fetchSharedQuestionHistory() {
   const response = await fetch(SUPABASE_URL + "/functions/v1/room-status", {
+    signal: AbortSignal.timeout(10000),
     method: "POST",
     headers: { "Content-Type": "application/json", "apikey": SUPABASE_ANON_KEY },
     body: JSON.stringify({ room_code: currentRoom.room_code, player_token: currentPlayer.player_token })
@@ -1989,79 +2068,90 @@ async function pickQuestion(category, level = "") {
     return;
   }
 
-  let seen;
-  if (isOnlineGame()) {
-    // Server history is authoritative across both devices and browser sessions.
-    // For Dare Me, match the question text across all levels because the server
-    // currently stores the category but not the level.
-    try {
-      const shared = await fetchSharedQuestionHistory();
-      seen = new Set(shared.filter(item => item.category === category).map(item => item.question_text));
-    } catch (error) {
-      alert("Could not check played questions: " + error.message);
-      return;
-    }
-  } else {
-    seen = new Set(getSeenQuestions(category, level));
-  }
-  let pool = list.filter(question => !seen.has(question));
-  if (!pool.length) {
-    if (isOnlineGame()) {
-      // Do not recycle a room's history without an explicit new-game/reset action.
-      alert("You've played every question in this deck in this room! Start a new room to play the deck again.");
-      return;
-    }
-    resetQuestionDeck(category, level);
-    pool = list.filter(question => question !== currentQuestion);
-    if (!pool.length) pool = list;
-  }
-  const selectedQuestion = pool[Math.floor(Math.random() * pool.length)];
-
-  if (isOnlineGame()) {
-    choosingDareLevel = false;
+  const online = isOnlineGame();
+  const room = currentRoom;
+  const roundNumber = currentRoundNumber;
+  if (online) {
     isPublishingQuestion = true;
     setCategoryAccess(false);
-    try {
-      const round = await publishSharedQuestion(
-        currentRoundNumber + 1, category, selectedQuestion
-      );
-      currentRoundId = round.id;
-      currentRoundNumber = Number(round.round_number) || currentRoundNumber + 1;
+  }
+  try {
+    let seen;
+    if (online) {
+      // Server history is authoritative across both devices and browser sessions.
+      // For Dare Me, match the question text across all levels because the server
+      // currently stores the category but not the level.
+      try {
+        const shared = await fetchSharedQuestionHistory();
+        if (currentRoom !== room || currentRoundNumber !== roundNumber || !canChooseQuestion) return;
+        seen = new Set(shared.filter(item => item.category === category).map(item => item.question_text));
+      } catch (error) {
+        alert("Could not check played questions: " + error.message);
+        return;
+      }
+    } else {
+      seen = new Set(getSeenQuestions(category, level));
+    }
+    let pool = list.filter(question => !seen.has(question));
+    if (!pool.length) {
+      if (online) {
+        // Do not recycle a room's history without an explicit new-game/reset action.
+        alert("You've played every question in this deck in this room! Start a new room to play the deck again.");
+        return;
+      }
+      resetQuestionDeck(category, level);
+      pool = list.filter(question => question !== currentQuestion);
+      if (!pool.length) pool = list;
+    }
+    const selectedQuestion = pool[Math.floor(Math.random() * pool.length)];
+
+    if (online) {
+      choosingDareLevel = false;
+      try {
+        const round = await publishSharedQuestion(
+          currentRoundNumber + 1, category, selectedQuestion
+        );
+        currentRoundId = round.id;
+        currentRoundNumber = Number(round.round_number) || currentRoundNumber + 1;
+        currentQuestion = selectedQuestion;
+        rememberQuestion(category, selectedQuestion, level);
+        currentCategory = category;
+        currentLevel = level;
+        canChooseQuestion = false;
+        resetAnswerEntry();
+        renderCategories();
+        setCategoryAccess(false);
+        setRoundDisplay(category, selectedQuestion);
+        document.getElementById("answerEntry").classList.toggle("hidden", category === "dareMe");
+        document.getElementById("darePanel").classList.toggle("hidden", category !== "dareMe");
+        document.getElementById("turnStatus").textContent =
+          category === "dareMe" ? "WAITING FOR DARE ACCEPTANCE..." : "WAITING FOR BOTH ANSWERS...";
+        if (category === "dareMe") {
+          document.getElementById("dareChallenger").textContent = "YOU ARE THE CHALLENGER";
+          document.getElementById("dareStatus").textContent = "WAITING FOR CHALLENGE...";
+          document.getElementById("acceptDareButton").classList.add("hidden");
+          document.getElementById("startDareButton").classList.add("hidden");
+          document.getElementById("completeDareButton").classList.add("hidden");
+        }
+        await checkGameState();
+      } catch (error) {
+        alert("Could not share question: " + error.message);
+        await checkGameState();
+      }
+    } else {
       currentQuestion = selectedQuestion;
       rememberQuestion(category, selectedQuestion, level);
       currentCategory = category;
       currentLevel = level;
-      canChooseQuestion = false;
-      resetAnswerEntry();
-      renderCategories();
-      setCategoryAccess(false);
       setRoundDisplay(category, selectedQuestion);
-      document.getElementById("answerEntry").classList.toggle("hidden", category === "dareMe");
-      document.getElementById("darePanel").classList.toggle("hidden", category !== "dareMe");
-      document.getElementById("turnStatus").textContent =
-        category === "dareMe" ? "WAITING FOR DARE ACCEPTANCE..." : "WAITING FOR BOTH ANSWERS...";
-      if (category === "dareMe") {
-        document.getElementById("dareChallenger").textContent = "YOU ARE THE CHALLENGER";
-        document.getElementById("dareStatus").textContent = "WAITING FOR CHALLENGE...";
-        document.getElementById("acceptDareButton").classList.add("hidden");
-        document.getElementById("startDareButton").classList.add("hidden");
-        document.getElementById("completeDareButton").classList.add("hidden");
-      }
-      await checkGameState();
-    } catch (error) {
-      alert("Could not share question: " + error.message);
-      await checkGameState();
-    } finally {
-      isPublishingQuestion = false;
+      document.getElementById("answerEntry").classList.add("hidden");
+      document.getElementById("darePanel").classList.add("hidden");
     }
-  } else {
-    currentQuestion = selectedQuestion;
-    rememberQuestion(category, selectedQuestion, level);
-    currentCategory = category;
-    currentLevel = level;
-    setRoundDisplay(category, selectedQuestion);
-    document.getElementById("answerEntry").classList.add("hidden");
-    document.getElementById("darePanel").classList.add("hidden");
+  } finally {
+    if (online) {
+      isPublishingQuestion = false;
+      if (currentRoom === room) setCategoryAccess(canChooseQuestion);
+    }
   }
   if (typeof recordCategoryQuestion === "function") {
     recordCategoryQuestion(category);
@@ -2388,8 +2478,11 @@ async function submitDareResponse(){
   const button=document.getElementById("completeDareButton");button.disabled=true;
   const message=document.getElementById("dareSubmissionMessage");
   try{
-    let mediaPath=null;
-    if(file){
+    const saved = uploadedDareProof;
+    const sameFile = file && saved?.roundId === roundId && saved.method === dareMethod
+      && saved.source === (dareMethod === "voice" ? dareRecordedBlob : file);
+    let mediaPath = sameFile ? saved.path : null;
+    if(file && !mediaPath){
       message.textContent="Uploading proof — please wait...";
       const form=new FormData();
       form.append("room_code",currentRoom.room_code);
@@ -2401,12 +2494,16 @@ async function submitDareResponse(){
       const uploadResult=await upload.json();
       if(!upload.ok||!uploadResult.success)throw Error(uploadResult.error||"Upload failed");
       mediaPath=uploadResult.media_path;
+      if (roundId === currentRoundId) {
+        uploadedDareProof = {roundId, method:dareMethod, source:dareMethod === "voice" ? dareRecordedBlob : file, path:mediaPath};
+      }
     }
     if(roundId!==currentRoundId)throw Error("The dare changed during upload. Please refresh.");
     message.textContent="Saving your completed dare...";
     const response=await fetch(SUPABASE_URL+"/functions/v1/update-dare-status",{method:"POST",headers:{"Content-Type":"application/json",apikey:SUPABASE_ANON_KEY},body:JSON.stringify({room_code:currentRoom.room_code,player_token:currentPlayer.player_token,dare_status:"completed",response_type:dareMethod,response_text:text,media_path:mediaPath})});
     const result=await response.json();
     if(!response.ok||!result.success)throw Error(result.error||"Could not complete dare");
+    uploadedDareProof = null;
     message.textContent="Dare completed!";
     if(isCheckingGameState)pendingDareRefresh=true;else await checkGameState();
   }catch(e){message.textContent="Submission failed: "+e.message;alert(message.textContent)}
@@ -2482,11 +2579,13 @@ let canChooseQuestion = false;
 
 async function checkGameState() {
   if (!isOnlineGame() || isCheckingGameState) return;
+  const room = currentRoom;
   isCheckingGameState = true;
   try {
     const response = await fetch(
       SUPABASE_URL + "/functions/v1/room-status",
       {
+        signal: AbortSignal.timeout(10000),
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -2499,10 +2598,12 @@ async function checkGameState() {
       }
     );
     const result = await response.json();
+    if (currentRoom !== room) return;
     if (!response.ok || !result.success) {
-      throw new Error(result.error || "Could not load room status.");
+      throw classicRoomError(response, result);
     }
 
+    setClassicStatus();
     if (result.room_status === "finished" || result.status === "finished" || result.room?.status === "finished") {
       handleFinishedGame();
       return;
@@ -2522,7 +2623,7 @@ async function checkGameState() {
     }
 
     const newRound = round.id !== currentRoundId;
-    if(newRound){dareProofLoadedFor="";dareMethod=null;document.getElementById("dareResponsePanel").classList.add("hidden");document.getElementById("dareProofDisplay").classList.add("hidden");document.getElementById("completeDareButton").classList.add("hidden");}
+    if(newRound){uploadedDareProof=null;dareProofLoadedFor="";dareMethod=null;document.getElementById("dareResponsePanel").classList.add("hidden");document.getElementById("dareProofDisplay").classList.add("hidden");document.getElementById("completeDareButton").classList.add("hidden");}
     currentRoundId = round.id;
     currentRoundNumber = Number(round.round_number) || 0;
     currentQuestion = round.question_text;
@@ -2651,10 +2752,12 @@ async function checkGameState() {
         categoryLabel(category) + ": " + count
       ).join(" • ");
   } catch (error) {
-    console.error("Game update failed:", error);
+    if (currentRoom !== room) return;
+    if (error.roomUnavailable) clearLocalGame();
+    setClassicStatus(error.roomUnavailable ? error.message : "Connection interrupted. Reconnecting…");
   } finally {
     isCheckingGameState = false;
-    if (pendingDareRefresh) {
+    if (pendingDareRefresh && isOnlineGame()) {
       pendingDareRefresh = false;
       void checkGameState();
     }
@@ -2669,6 +2772,7 @@ function startGamePolling() {
 }
 
   document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) updateTimer();
   if (
     !document.hidden &&
     currentPlayStyle === "online" &&
@@ -2685,17 +2789,16 @@ function startGamePolling() {
 
 function startTimer() {
   stopTimer();
-  seconds = 60;
+  timerDeadline = Date.now() + 60000;
+  updateTimer();
+  clock = setInterval(updateTimer, 250);
+}
+
+function updateTimer() {
+  if (timerDeadline === null) return;
+  seconds = Math.max(0, Math.ceil((timerDeadline - Date.now()) / 1000));
   showTime();
-
-  clock = setInterval(() => {
-    seconds--;
-    showTime();
-
-    if (seconds <= 0) {
-      stopTimer();
-    }
-  }, 1000);
+  if (seconds === 0) stopTimer();
 }
 
 function showTime() {
@@ -2703,6 +2806,7 @@ function showTime() {
 }
 
 function stopTimer() {
+  timerDeadline = null;
   if (clock) clearInterval(clock);
   clock = null;
 }
@@ -2891,6 +2995,9 @@ function clearLocalGame() {
   localStorage.removeItem("unfilteredRoomSession");
   currentRoom = null; currentPlayer = null; currentRoundId = null;
   currentRoundNumber = 0; canChooseQuestion = false;
+  uploadedDareProof = null;
+  document.getElementById("classicInviteStatus").textContent = "";
+  document.getElementById("classicInviteFallback").hidden = true;
   lastChatCount = 0; lastChatFingerprint = "";
   chatNotificationsReady = false; seenChatIds.clear(); unreadChatIds.clear(); updateUnreadChatBadge();
   document.getElementById("chatMessages").replaceChildren();
@@ -2928,7 +3035,15 @@ function handleBackNavigation() {
   goHome();
 }
 
-  restoreRoomSession();
+  const inviteCode = new URLSearchParams(location.search).get("classicRoom");
+  if (inviteCode !== null) {
+    showJoinScreen();
+    const code = inviteCode.trim().toUpperCase();
+    if (/^[A-Z0-9]{6}$/.test(code)) document.getElementById("roomCode").value = code;
+    else setClassicStatus("This invite link has an invalid room code. Enter a room code to join.");
+  } else {
+    restoreRoomSession();
+  }
 </script>
 </body>
 </html>
